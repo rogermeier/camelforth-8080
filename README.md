@@ -64,7 +64,7 @@ Floating-Point and Extended-Character word sets, `SEE` and `BYE` are not provide
 ## Credits and licence
 
 CamelForth is by Brad Rodriguez, copyright 1994, 1995 Bradford J. Rodriguez. The Intel 8080 / Altair 8800 port
-and extensions are by Roger Meier and Claude (Anthropic), 2026. The Forth Standard test suite used for verification
-is by the Forth200x community and is not included here.
+and extensions are by Roger Meier and Claude (Anthropic), 2026. The Forth Standard test suite used for verification is by Gerry Jackson and the Forth200x community
+([forth2012-test-suite](https://github.com/gerryjackson/forth2012-test-suite)) and is not included here.
 
 Released under the **GNU General Public License, version 3 or later** (see `LICENSE`), as is the original CamelForth.
