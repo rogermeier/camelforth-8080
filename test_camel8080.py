@@ -15,7 +15,7 @@ sim = importlib.util.module_from_spec(spec); spec.loader.exec_module(sim)
 
 # (name, input lines, regex expected in output)
 T = []
-def t(name, src, expect): T.append((name, src, expect))
+def t(name, src, expect, sio=2): T.append((name, src, expect, sio))   # sio: 2 = 88-2SIO, 1 = 88-SIO
 
 # --- basics
 t('add', '1 2 + . CR', r'\b3 ')
@@ -186,22 +186,34 @@ t('WORDS lists user word first', ': ZZTOP 1 ; WORDS', r'ZZTOP .*\bDUP\b')
 t('WORDS wraps lines', 'WORDS', r'LMODE NV {2,}NA')   # line break (flattened to spaces by the harness) after NV
 t('#LOCALS', 'S" #LOCALS" ENVIRONMENT? . . CR', r'-1 +32')
 
-_SNAP = []
-def _boot():
-    """Boot once (prelude included), then reuse a snapshot of the idle machine for every test."""
+# --- the same machine on the 88-SIO card (active-low status bits, sense switches = 0)
+t('88-SIO add', '1 2 + . CR', r'\b3 ', 1)
+t('88-SIO definition', ': SQ DUP * ; 7 SQ . CR', r'\b49 ', 1)
+t('88-SIO string output', ': G ." Hello" CR ; G', r'Hello', 1)
+t('88-SIO KEY', 'KEY .\nQ', r'\b81 ', 1)
+t('88-SIO ?KEY with input', '?KEY . .\nZ', r'-1 +90 ', 1)
+t('88-SIO ?KEY without input', '?KEY . CR', r'\b0 ', 1)
+t('88-SIO WORDS', 'WORDS', r'\bDUP\b', 1)
+t('88-2SIO KEY', 'KEY .\nQ', r'\b81 ')
+t('88-2SIO ?KEY with input', '?KEY . .\nZ', r'-1 +90 ')
+t('88-2SIO ?KEY without input', '?KEY . CR', r'\b0 ')
+
+_SNAP = {}
+def _boot(sio=2):
+    """Boot once per serial card (prelude included), then reuse a snapshot of the idle machine."""
     import copy
-    cpu = sim.CPU(open(BIN, 'rb').read()); cpu.input_buf = b''
+    cpu = sim.CPU(open(BIN, 'rb').read(), sio=sio); cpu.input_buf = b''
     last = 0; seen = 0
     while True:
         cpu.step()
         if len(cpu.output_buf) > seen: seen = len(cpu.output_buf); last = cpu.cycles
         if cpu.cycles - last > 500000 and b'Altair' in bytes(cpu.output_buf): break
-    _SNAP.append(copy.deepcopy(cpu))
+    _SNAP[sio] = copy.deepcopy(cpu)
 
-def run(src, max_cycles=50_000_000):
+def run(src, max_cycles=50_000_000, sio=2):
     import copy
-    if not _SNAP: _boot()
-    cpu = copy.deepcopy(_SNAP[0])
+    if sio not in _SNAP: _boot(sio)
+    cpu = copy.deepcopy(_SNAP[sio])
     base = len(cpu.output_buf)
     cpu.input_buf = (src.replace('\n', '\r') + '\r').encode('ascii')
     last = cpu.cycles; seen = base; end = cpu.cycles + max_cycles
@@ -219,9 +231,22 @@ def after_echo(out, src):
     return out[i + len(first):] if i >= 0 else out
 
 fails = 0
-for name, src, expect in T:
+# start-up output on both cards: ten progress asterisks, then the banner
+for sio in (2, 1):
+    _boot(sio)
+    boot = bytes(_SNAP[sio].output_buf).decode('ascii', errors='replace')
+    name = 'start-up banner, ' + ('88-SIO' if sio == 1 else '88-2SIO')
+    T.append((name, None, None, sio))
+    if re.match(r'^\*{10}CamelForth/8080 for Altair 8800\n', boot):
+        print(f'ok    {name}')
+    else:
+        fails += 1
+        print(f'FAIL  {name}\n      got   : {boot[:100]!r}')
+
+for name, src, expect, sio in T:
+    if src is None: continue
     try:
-        out = run(src)
+        out = run(src, sio=sio)
     except Exception as e:
         print(f'ERROR {name}: {e}'); fails += 1; continue
     tail = after_echo(out, src).replace('\n', ' ')

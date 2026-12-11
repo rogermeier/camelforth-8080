@@ -13,8 +13,8 @@ Search-Order, Facility, Memory-Allocation and Locals** word sets, plus `WORDS` a
 
 1. Load `camel8080.hex` (or `camel8080.bin`) into memory at address 0000h and run from 0000h.
 2. Set sense bit 0 **before** power-on: 0 selects the 88-SIO (ports 00h/01h), 1 selects the 88-2SIO (ports 10h/11h).
-3. After about 30 seconds on a real 2 MHz machine (the built-in Forth definitions are compiled at start-up)
-   the banner `CamelForth/8080 for Altair 8800` appears. Type Forth; the system answers `ok`.
+3. After about 30 seconds on a real 2 MHz machine (the built-in Forth definitions are compiled at start-up;
+   ten asterisks are printed as a progress indicator) the banner `CamelForth/8080 for Altair 8800` appears. Type Forth; the system answers `ok`.
 
 ```forth
 : SQUARE  DUP * ;
@@ -34,8 +34,8 @@ You need [asm8080](https://github.com/begoon/asm8080) and Python 3.
 
 ```sh
 ./build.sh                        # assemble camel8080.asm -> camel8080.hex / .bin
-python3 test_camel8080.py         # 136 regression tests in the bundled 8080 simulator
-FTS=/path/to/forth2012-test-suite/src ./runall.sh   # the ten Forth Standard test suites
+python3 test_camel8080.py         # 148 regression tests in the bundled 8080 simulator
+FTS=/path/to/forth2012-test-suite/src ./runall.sh   # the ten Forth Standard test suites (and core again on the 88-SIO)
 ```
 
 If `asm8080` is not on your PATH, prefix the commands with `ASM=/path/to/asm8080`.
@@ -64,7 +64,7 @@ Floating-Point and Extended-Character word sets, `SEE` and `BYE` are not provide
 ## Credits and licence
 
 CamelForth is by Brad Rodriguez, copyright 1994, 1995 Bradford J. Rodriguez. The Intel 8080 / Altair 8800 port
-and extensions are by Roger Meier and Claude (Anthropic), 2026. The Forth Standard test suite used for verification is by Gerry Jackson and the Forth200x community
-([forth2012-test-suite](https://github.com/gerryjackson/forth2012-test-suite)) and is not included here.
+and extensions are by Roger Meier and Claude (Anthropic), 2026. The Forth Standard test suite used for verification
+is by the Forth200x community and is not included here.
 
 Released under the **GNU General Public License, version 3 or later** (see `LICENSE`), as is the original CamelForth.

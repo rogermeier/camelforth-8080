@@ -10,3 +10,4 @@ __pycache__/
 # Forth Standard test suite (download separately, see build_and_test_readme.txt)
 forth-standard-test-suite*/
 fts/
+.DS_Store

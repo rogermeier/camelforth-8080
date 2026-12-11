@@ -4,14 +4,16 @@
 Usage (command line):
     python3 sim8080.py camel8080.bin "1 2 + . CR"      # input as an argument
     echo "1 2 + . CR" | python3 sim8080.py camel8080.bin  # or on stdin
+    python3 sim8080.py --sio camel8080.bin "1 2 + . CR"   # use the 88-SIO card (default: 88-2SIO)
   Boots the binary image (loaded at address 0), types the text at it, and prints
   everything the machine writes to its serial port. It stops when the input has been
   consumed and the machine has printed nothing for a while.
 
 Usage (from Python):
     import sim8080
-    out = sim8080.run('camel8080.bin', '1 2 + . CR')            # simple helper
+    out = sim8080.run('camel8080.bin', '1 2 + . CR')            # simple helper (sio=1 for 88-SIO)
     cpu = sim8080.CPU(open('camel8080.bin','rb').read())        # or drive it yourself:
+                                                                # CPU(binary, sio=1) selects the 88-SIO
     cpu.input_buf = b'1 2 + . CR\r'; cpu.step() ...             # one instruction per step()
   Useful CPU attributes: PC, SP, A/B/C/D/E/H/L, mem (64K bytearray), input_buf (bytes
   waiting to be "typed"), output_buf (list of output character codes), cycles
@@ -21,12 +23,20 @@ Scope: implements only the opcodes CamelForth uses; anything else raises Runtime
 ("Unimplemented opcode"), which usually means the program counter ran into data.
 Timing is not modelled.
 
-Serial I/O (an Altair 88-2SIO as CamelForth expects it):
-    IN  10h  status: bit 0 = a received character is waiting, bit 1 = transmitter ready
+Serial I/O. Two cards are modelled; CPU(binary, sio=2) is the default.
+  The sense switches (IN FFh) tell CamelForth which card to use: bit 0 = 1 for the
+  88-2SIO, 0 for the 88-SIO. Both cards model a transmitter that stays busy for a few
+  instructions after each character, so the "wait until ready" loops are exercised.
+
+  88-2SIO (sio=2) - status bits are ACTIVE HIGH:
+    IN  10h  status: bit 0 = 1 a received character is waiting, bit 1 = 1 transmitter ready
     IN  11h  data:   next input character (0 if none)
     OUT 11h  data:   character to the terminal
-  (ports 00h/01h behave as the older 88-SIO; IN FFh returns the sense switches, value 01h,
-   which selects the 88-2SIO.)
+  88-SIO (sio=1) - status bits are ACTIVE LOW:
+    IN  00h  status: bit 0 = 0 a received character is waiting (1 = none),
+                     bit 7 = 0 transmitter ready (1 = busy); bits 1-6 read as 1
+    IN  01h  data:   next input character (0 if none)
+    OUT 01h  data:   character to the terminal
   Output is masked to 7 bits; CR becomes a newline; other control characters except
   newline and backspace are dropped.
 """
@@ -36,8 +46,13 @@ MEM_SIZE = 0x10000
 
 class CPU:
     """One 8080: registers, flags, 64K memory, and a serial port fed from input_buf."""
-    def __init__(self, binary):
+    def __init__(self, binary, sio=2, tx_delay=25):
         # binary: bytes loaded into memory starting at address 0
+        # sio: serial card to present, 2 = 88-2SIO (default), 1 = 88-SIO
+        # tx_delay: instructions the transmitter stays busy after each output character
+        self.sio = sio
+        self.tx_delay = tx_delay
+        self.tx_busy = 0
         self.mem = bytearray(MEM_SIZE)
         self.mem[:len(binary)] = binary
         # Registers
@@ -131,28 +146,26 @@ class CPU:
 
     def in_port(self, port):
         # IN instruction. See the module docstring for the port map.
-        if port == 0x10 or port == 0x00:  # SIO status
-            # bit 0: RX ready, bit 1: TX ready (for 88-2SIO)
-            # bit 0: RX ready, bit 7: TX busy (for 88-SIO, so NOT bit7 = ready)
-            if port == 0x10:  # 88-2SIO
-                return 0x02 | (0x01 if self.input_buf else 0x00)
-            else:  # 88-SIO: bit 0 = RX ready, bit 7 = TX busy (0 = not busy = ready)
-                return 0x00 | (0x01 if self.input_buf else 0x00)
-        elif port == 0x11 or port == 0x01:  # SIO data
+        if self.sio == 2 and port == 0x10:          # 88-2SIO status, active high
+            return (0x02 if not self.tx_busy else 0x00) | (0x01 if self.input_buf else 0x00)
+        if self.sio == 1 and port == 0x00:          # 88-SIO status, active low
+            return 0x7E | (0x80 if self.tx_busy else 0x00) | (0x00 if self.input_buf else 0x01)
+        if (self.sio == 2 and port == 0x11) or (self.sio == 1 and port == 0x01):   # data in
             if self.input_buf:
                 ch = self.input_buf[0]
                 self.input_buf = self.input_buf[1:]
                 return ch
             return 0
-        elif port == 0xFF:  # sense switches
-            return 0x01  # bit 0 = 1 → use 88-2SIO
+        if port == 0xFF:                            # sense switches: bit 0 selects the card
+            return 0x01 if self.sio == 2 else 0x00
         return 0xFF
 
     def out_port(self, port, val):
-        # OUT instruction: only the data port matters; collect printable output.
-        if port == 0x11 or port == 0x01:  # SIO data output
+        # OUT instruction: only the data port of the selected card matters.
+        if (self.sio == 2 and port == 0x11) or (self.sio == 1 and port == 0x01):
+            self.tx_busy = self.tx_delay            # transmitter busy for a few instructions
             ch = val & 0x7F
-            if ch == 13:  # CR → newline
+            if ch == 13:  # CR -> newline
                 self.output_buf.append(10)
             elif ch >= 32 or ch == 10 or ch == 8:
                 self.output_buf.append(ch)
@@ -163,6 +176,8 @@ class CPU:
             return
         op = self.fetch()
         self.cycles += 1
+        if self.tx_busy:
+            self.tx_busy -= 1
 
         # NOP
         if op == 0x00: pass
@@ -524,13 +539,13 @@ class CPU:
         else:
             raise RuntimeError(f"Unimplemented opcode 0x{op:02X} at PC=0x{(self.PC-1) & 0xFFFF:04X}")
 
-def run(binary_path, input_text, max_cycles=50_000_000):
+def run(binary_path, input_text, max_cycles=50_000_000, sio=2):
     """Boot binary_path, type input_text (newlines become CR), return the console output.
     Stops at max_cycles instructions, on HALT, or after 500000 silent instructions once the
     input is used up. Note: boot (with the prelude) needs ~8M instructions before the banner."""
     with open(binary_path, 'rb') as f:
         binary = f.read()
-    cpu = CPU(binary)
+    cpu = CPU(binary, sio=sio)
     cpu.input_buf = input_text.encode('ascii') if isinstance(input_text, str) else input_text
     # CamelForth ends a line with CR (0Dh), so convert newlines.
     cpu.input_buf = cpu.input_buf.replace(b'\n', b'\r')
@@ -555,8 +570,9 @@ def run(binary_path, input_text, max_cycles=50_000_000):
     return bytes(cpu.output_buf).decode('ascii', errors='replace')
 
 if __name__ == '__main__':
-    import sys
-    binary = sys.argv[1]
-    text = sys.stdin.read() if len(sys.argv) < 3 else sys.argv[2]
-    result = run(binary, text)
-    print(result, end='')
+    args = sys.argv[1:]
+    sio = 1 if '--sio' in args else 2
+    args = [a for a in args if a != '--sio']
+    binary = args[0]
+    text = sys.stdin.read() if len(args) < 2 else args[1]
+    print(run(binary, text, sio=sio), end='')

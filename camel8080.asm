@@ -51,7 +51,8 @@
 ;     default (the flag byte is 0, not 80h).
 ;   - ALIGN/ALIGNED do nothing (byte-addressed).
 ;   - Input lines are limited to 80 characters.
-;   - The prelude adds ~8M instructions to startup and
+;   - The prelude adds ~9M instructions to startup (ten
+;     asterisks are printed as a progress indicator) and
 ;     uses dictionary space, so a 32K machine has about
 ;     6K left for user code. Set RAMTOP for more RAM.
 ;   - Not implemented: Block, File-Access, Floating-Point,
@@ -70,6 +71,9 @@
 ;   Sense bit 0 = 1  ->  88-2SIO (port A)
 ;                         Status port: 10h
 ;                         Data port:   11h
+;
+; The 88-SIO reports its status ACTIVE LOW (0 = ready), the
+; 88-2SIO ACTIVE HIGH (1 = ready); the code handles both.
 ;
 ; Set the desired switch position BEFORE powering
 ; on (or before releasing the RESET button).
@@ -141,8 +145,8 @@ PREOLD     equ SCRATCH+32h ; 2 bytes: BASE saved while parsing a #/$/% prefixed 
 ; ===============================================
 SIO_STAT    equ 00h     ; 88-SIO status port
 SIO_DATA    equ 01h     ; 88-SIO data port
-SIO_TXMASK  equ 80h     ; bit 7: 1=busy
-SIO_RXMASK  equ 01h     ; bit 0: 1=char ready
+SIO_TXMASK  equ 80h     ; bit 7: 0=transmitter ready (active low)
+SIO_RXMASK  equ 01h     ; bit 0: 0=character waiting (active low)
 
 SIO2_STAT   equ 10h     ; 88-2SIO status port
 SIO2_DATA   equ 11h     ; 88-2SIO data port
@@ -1627,8 +1631,9 @@ serial_rx_ready:
 
 ; ------------------------------------------------------------------
 ; 88-SIO implementation (ports 00h status, 01h data)
-; TX: bit7=1 means BUSY (wait for bit7=0)
-; RX: bit0=1 means char ready
+; The 88-SIO status bits are ACTIVE LOW:
+; TX: bit7=0 means ready to transmit (bit7=1 = busy)
+; RX: bit0=0 means a character is waiting (bit0=1 = none)
 ; ------------------------------------------------------------------
 sio_tx:
         PUSH PSW            ; save char
@@ -1643,14 +1648,15 @@ sio_tx_wait:
 sio_rx:
 sio_rx_wait:
         IN  00h             ; read status port
-        ANI 01h             ; bit 0: 1=char ready
-        JZ  sio_rx_wait     ; zero = no char, wait
+        ANI 01h             ; bit 0: 0=char waiting, 1=none
+        JNZ sio_rx_wait     ; nonzero = no char, wait
         IN  01h             ; read char from data port
         RET
 
 sio_rxr:
         IN  00h             ; read status port
-        ANI 01h             ; bit 0: 1=char ready
+        ANI 01h             ; bit 0: 0=char waiting
+        XRI 01h             ; invert: nonzero = char waiting
         RET                 ; Z=0 char ready, Z=1 none
 
 ; ------------------------------------------------------------------
@@ -8280,72 +8286,74 @@ PRELUDE:
         DB ' FIND NIP 0= 0= ',3Bh,' IMMEDIATE : [UNDEFINED] BL WORD FIND NIP 0'
         DB '= ',3Bh,' IMMEDIATE : SYNONYM CREATE [',27h,'] AHEAD 1+ @ HERE 4 - ! BL '
         DB 'WORD FIND DUP 0= IF ABORT THEN >R , [',27h,'] EXIT , R> 0> IF IMME'
-        DB 'DIATE THEN ',3Bh,' : GET-ORDER (ORDN) @ 0 ?DO I CELLS (ORD) + @ LO'
-        DB 'OP (ORDN) @ ',3Bh,' : SET-ORDER DUP -1 = IF DROP FORTH-WORDLIST 1 '
-        DB 'THEN DUP (ORDN) ! 0 ?DO (ORDN) @ I - 1- CELLS (ORD) + ! LOOP'
-        DB ' ',3Bh,' : ONLY FORTH-WORDLIST 1 SET-ORDER ',3Bh,' : ALSO GET-ORDER OVER'
-        DB ' SWAP 1+ SET-ORDER ',3Bh,' : PREVIOUS GET-ORDER SWAP DROP 1- SET-O'
-        DB 'RDER ',3Bh,' : FORTH GET-ORDER NIP FORTH-WORDLIST SWAP SET-ORDER ',3Bh
-        DB ' : GET-CURRENT (CURWL) @ ',3Bh,' : SET-CURRENT LAST @ (CURWL) @ ! '
-        DB 'DUP @ LAST ! (CURWL) ! ',3Bh,' : DEFINITIONS GET-ORDER OVER >R 0 ?'
-        DB 'DO DROP LOOP R> SET-CURRENT ',3Bh,' : WORDLIST HERE 0 , ',3Bh,' : SEARCH'
-        DB '-WORDLIST >R DUP HERE C! HERE 1+ SWAP CMOVE R> DUP GET-CURRE'
-        DB 'NT = IF DROP LAST @ ELSE @ THEN LAST @ >R LAST ! HERE (FIND1'
-        DB ') R> LAST ! DUP 0= IF NIP THEN ',3Bh,' : ORDER GET-ORDER 0 ?DO . L'
-        DB 'OOP SPACE GET-CURRENT . ',3Bh,' : ? @ . ',3Bh,' VARIABLE (WC) : (.NAME) '
-        DB '3 + COUNT 31 AND DUP (WC) @ + 1+ 78 > IF CR 0 (WC) ! THEN DU'
-        DB 'P 1+ (WC) +! TYPE SPACE ',3Bh,' : WORDS 0 (WC) ! CR (ORD) (ORDN) @'
-        DB ' 1- CELLS + @ DUP GET-CURRENT = IF DROP LAST @ ELSE @ THEN B'
-        DB 'EGIN DUP WHILE DUP (.NAME) @ REPEAT DROP ',3Bh,' : BEGIN-STRUCTURE'
-        DB ' CREATE HERE 0 0 , DOES> @ ',3Bh,' : END-STRUCTURE SWAP ! ',3Bh,' : +FIE'
-        DB 'LD CREATE OVER , + DOES> @ + ',3Bh,' : FIELD: ALIGNED 1 CELLS +FIE'
-        DB 'LD ',3Bh,' : CFIELD: 1 CHARS +FIELD ',3Bh,' VARIABLE LBASE HERE UNUSED +'
-        DB ' LBASE ! VARIABLE HLIM LBASE @ HLIM ! VARIABLE HP VARIABLE H'
-        DB 'U VARIABLE RA : HEAP-FIND HU ! HLIM @ HP ! BEGIN HP @ LBASE '
-        DB '@ U< WHILE HP @ 2 + @ 0= IF HP @ @ HU @ U< 0= IF HP @ 4 + EX'
-        DB 'IT THEN THEN HP @ DUP @ + 4 + HP ! REPEAT 0 ',3Bh,' : ALLOCATE DUP'
-        DB ' 28000 U> IF DROP 0 -1 EXIT THEN ALIGNED DUP HEAP-FIND ?DUP '
-        DB 'IF NIP 1 OVER 2 - ! 0 EXIT THEN DUP 4 + HLIM @ SWAP - DUP HE'
-        DB 'RE 512 + U< IF 2DROP 0 -1 EXIT THEN DUP HLIM ! OVER OVER ! 1'
-        DB ' OVER 2 + ! 4 + SWAP DROP 0 ',3Bh,' : FREE 2 - 0 SWAP ! 0 ',3Bh,' : RESI'
-        DB 'ZE OVER 4 - @ OVER U< 0= IF DROP 0 EXIT THEN OVER RA ! DUP A'
-        DB 'LLOCATE ?DUP IF >R DROP DROP R> EXIT THEN NIP DUP >R OVER 4 '
-        DB '- @ MOVE RA @ FREE DROP R> 0 ',3Bh,' VARIABLE LFP VARIABLE LSP LBA'
-        DB 'SE @ 1280 + LSP ! VARIABLE LT VARIABLE LA VARIABLE LREV : (L'
-        DB 'ENTER) LREV ! LT ! LA ! LSP @ LT @ 2 + CELLS - LSP ! LFP @ L'
-        DB 'SP @ ! LT @ LSP @ 2 + ! LSP @ LFP ! LT @ 0 ?DO 0 LFP @ 4 + I'
-        DB ' CELLS + ! LOOP LA @ 0 ?DO LREV @ IF I ELSE LA @ 1- I - THEN'
-        DB ' CELLS LFP @ 4 + + ! LOOP ',3Bh,' : (LLEAVE) LFP @ DUP 2 + @ 2 + C'
-        DB 'ELLS OVER + LSP ! @ LFP ! ',3Bh,' : (L@) CELLS LFP @ + 4 + @ ',3Bh,' : ('
-        DB 'L!) CELLS LFP @ + 4 + ! ',3Bh,' : LIT, POSTPONE LITERAL ',3Bh,' : LOCAL-'
-        DB 'DEF CREATE , IMMEDIATE DOES> @ LIT, [',27h,'] (L@) COMPILE, ',3Bh,' 0 LO'
-        DB 'CAL-DEF (LREF) : LOCAL? DUP 3 + @ [',27h,'] (LREF) 3 + @ = ',3Bh,' 0 0 2'
-        DB 'CONSTANT (2C) ',27h,' (2C) 1+ @ CONSTANT DO2CON VARIABLE LACTIVE V'
-        DB 'ARIABLE LWL VARIABLE LAPTR VARIABLE LIDX VARIABLE NA VARIABL'
-        DB 'E NV VARIABLE LMODE VARIABLE LCNT WORDLIST LWL ! : LCLEAN LA'
-        DB 'CTIVE @ IF PREVIOUS 0 LACTIVE ! THEN ',3Bh,' : SETHERE HERE - ALLO'
-        DB 'T ',3Bh,' : (MAKE-LOCAL) LIDX ! GET-CURRENT >R LWL @ SET-CURRENT H'
-        DB 'ERE >R LAPTR @ SETHERE TIB @ >R #TIB @ >R >IN @ >R #TIB ! TI'
-        DB 'B ! 0 >IN ! LIDX @ LOCAL-DEF R> >IN ! R> #TIB ! R> TIB ! HER'
-        DB 'E LAPTR ! R> SETHERE R> SET-CURRENT ',3Bh,' : LSTART LWL @ 0 SWAP '
-        DB '! LBASE @ LAPTR ! GET-ORDER LWL @ SWAP 1+ SET-ORDER 1 LACTIV'
-        DB 'E ! ',3Bh,' : ADDLOC LMODE @ IF NA @ NV @ + 1 NV +! ELSE NA @ 1 NA'
-        DB ' +! THEN (MAKE-LOCAL) ',3Bh,' : {: LSTART 0 NA ! 0 NV ! 0 LMODE ! '
-        DB 'BEGIN PARSE-NAME DUP 0= IF 2DROP REFILL DROP TRUE ELSE 2DUP '
-        DB 'S',22h,' :}',22h,' COMPARE 0= IF 2DROP FALSE ELSE 2DUP S',22h,' |',22h,' COMPARE 0= '
-        DB 'IF 2DROP 1 LMODE ! TRUE ELSE 2DUP S',22h,' --',22h,' COMPARE 0= IF 2DROP'
-        DB ' 2 LMODE ! TRUE ELSE LMODE @ 2 = IF 2DROP ELSE ADDLOC THEN T'
-        DB 'RUE THEN THEN THEN THEN 0= UNTIL NA @ LIT, NA @ NV @ + LIT, '
-        DB '0 LIT, [',27h,'] (LENTER) COMPILE, ',3Bh,' IMMEDIATE : (LOCAL) DUP 0= IF'
-        DB ' 2DROP LCNT @ LIT, LCNT @ LIT, 1 LIT, [',27h,'] (LENTER) COMPILE, '
-        DB '0 LCNT ! ELSE LACTIVE @ 0= IF LSTART THEN LCNT @ 1 LCNT +! ('
-        DB 'MAKE-LOCAL) THEN ',3Bh,' : ',3Bh,' LACTIVE @ IF [',27h,'] (LLEAVE) COMPILE, LC'
-        DB 'LEAN THEN POSTPONE ',3Bh,' ',3Bh,' IMMEDIATE : DOES> LACTIVE @ IF [',27h,'] (L'
-        DB 'LEAVE) COMPILE, LCLEAN THEN POSTPONE DOES> ',3Bh,' IMMEDIATE : TO '
-        DB 'BL WORD FIND DROP LOCAL? IF >BODY @ STATE @ IF LIT, [',27h,'] (L!)'
-        DB ' COMPILE, ELSE (L!) THEN EXIT THEN DUP 1+ @ DO2CON = IF >BOD'
-        DB 'Y STATE @ IF LIT, [',27h,'] 2! COMPILE, ELSE 2! THEN ELSE >BODY ST'
-        DB 'ATE @ IF LIT, [',27h,'] ! COMPILE, ELSE ! THEN THEN ',3Bh,' IMMEDIATE'
+        DB 'DIATE THEN ',3Bh,' 42 EMIT : GET-ORDER (ORDN) @ 0 ?DO I CELLS (ORD'
+        DB ') + @ LOOP (ORDN) @ ',3Bh,' : SET-ORDER DUP -1 = IF DROP FORTH-WOR'
+        DB 'DLIST 1 THEN DUP (ORDN) ! 0 ?DO (ORDN) @ I - 1- CELLS (ORD) '
+        DB '+ ! LOOP ',3Bh,' : ONLY FORTH-WORDLIST 1 SET-ORDER ',3Bh,' : ALSO GET-OR'
+        DB 'DER OVER SWAP 1+ SET-ORDER ',3Bh,' : PREVIOUS GET-ORDER SWAP DROP '
+        DB '1- SET-ORDER ',3Bh,' : FORTH GET-ORDER NIP FORTH-WORDLIST SWAP SET'
+        DB '-ORDER ',3Bh,' : GET-CURRENT (CURWL) @ ',3Bh,' : SET-CURRENT LAST @ (CUR'
+        DB 'WL) @ ! DUP @ LAST ! (CURWL) ! ',3Bh,' : DEFINITIONS GET-ORDER OVE'
+        DB 'R >R 0 ?DO DROP LOOP R> SET-CURRENT ',3Bh,' : WORDLIST HERE 0 , ',3Bh,' '
+        DB '42 EMIT : SEARCH-WORDLIST >R DUP HERE C! HERE 1+ SWAP CMOVE '
+        DB 'R> DUP GET-CURRENT = IF DROP LAST @ ELSE @ THEN LAST @ >R LA'
+        DB 'ST ! HERE (FIND1) R> LAST ! DUP 0= IF NIP THEN ',3Bh,' : ORDER GET'
+        DB '-ORDER 0 ?DO . LOOP SPACE GET-CURRENT . ',3Bh,' : ? @ . ',3Bh,' VARIABLE'
+        DB ' (WC) : (.NAME) 3 + COUNT 31 AND DUP (WC) @ + 1+ 78 > IF CR '
+        DB '0 (WC) ! THEN DUP 1+ (WC) +! TYPE SPACE ',3Bh,' : WORDS 0 (WC) ! C'
+        DB 'R (ORD) (ORDN) @ 1- CELLS + @ DUP GET-CURRENT = IF DROP LAST'
+        DB ' @ ELSE @ THEN BEGIN DUP WHILE DUP (.NAME) @ REPEAT DROP ',3Bh,' 4'
+        DB '2 EMIT : BEGIN-STRUCTURE CREATE HERE 0 0 , DOES> @ ',3Bh,' : END-S'
+        DB 'TRUCTURE SWAP ! ',3Bh,' : +FIELD CREATE OVER , + DOES> @ + ',3Bh,' : FIE'
+        DB 'LD: ALIGNED 1 CELLS +FIELD ',3Bh,' : CFIELD: 1 CHARS +FIELD ',3Bh,' VARI'
+        DB 'ABLE LBASE HERE UNUSED + LBASE ! VARIABLE HLIM LBASE @ HLIM '
+        DB '! VARIABLE HP VARIABLE HU VARIABLE RA : HEAP-FIND HU ! HLIM '
+        DB '@ HP ! BEGIN HP @ LBASE @ U< WHILE HP @ 2 + @ 0= IF HP @ @ H'
+        DB 'U @ U< 0= IF HP @ 4 + EXIT THEN THEN HP @ DUP @ + 4 + HP ! R'
+        DB 'EPEAT 0 ',3Bh,' 42 EMIT : ALLOCATE DUP 28000 U> IF DROP 0 -1 EXIT '
+        DB 'THEN ALIGNED DUP HEAP-FIND ?DUP IF NIP 1 OVER 2 - ! 0 EXIT T'
+        DB 'HEN DUP 4 + HLIM @ SWAP - DUP HERE 512 + U< IF 2DROP 0 -1 EX'
+        DB 'IT THEN DUP HLIM ! OVER OVER ! 1 OVER 2 + ! 4 + SWAP DROP 0 '
+        DB 3Bh,' : FREE 2 - 0 SWAP ! 0 ',3Bh,' 42 EMIT : RESIZE OVER 4 - @ OVER U'
+        DB '< 0= IF DROP 0 EXIT THEN OVER RA ! DUP ALLOCATE ?DUP IF >R D'
+        DB 'ROP DROP R> EXIT THEN NIP DUP >R OVER 4 - @ MOVE RA @ FREE D'
+        DB 'ROP R> 0 ',3Bh,' VARIABLE LFP VARIABLE LSP LBASE @ 1280 + LSP ! VA'
+        DB 'RIABLE LT VARIABLE LA VARIABLE LREV : (LENTER) LREV ! LT ! L'
+        DB 'A ! LSP @ LT @ 2 + CELLS - LSP ! LFP @ LSP @ ! LT @ LSP @ 2 '
+        DB '+ ! LSP @ LFP ! LT @ 0 ?DO 0 LFP @ 4 + I CELLS + ! LOOP LA @'
+        DB ' 0 ?DO LREV @ IF I ELSE LA @ 1- I - THEN CELLS LFP @ 4 + + !'
+        DB ' LOOP ',3Bh,' 42 EMIT : (LLEAVE) LFP @ DUP 2 + @ 2 + CELLS OVER + '
+        DB 'LSP ! @ LFP ! ',3Bh,' : (L@) CELLS LFP @ + 4 + @ ',3Bh,' : (L!) CELLS LF'
+        DB 'P @ + 4 + ! ',3Bh,' : LIT, POSTPONE LITERAL ',3Bh,' : LOCAL-DEF CREATE ,'
+        DB ' IMMEDIATE DOES> @ LIT, [',27h,'] (L@) COMPILE, ',3Bh,' 0 LOCAL-DEF (LRE'
+        DB 'F) : LOCAL? DUP 3 + @ [',27h,'] (LREF) 3 + @ = ',3Bh,' 0 0 2CONSTANT (2C'
+        DB ') ',27h,' (2C) 1+ @ CONSTANT DO2CON VARIABLE LACTIVE 42 EMIT VARIA'
+        DB 'BLE LWL VARIABLE LAPTR VARIABLE LIDX VARIABLE NA VARIABLE NV'
+        DB ' VARIABLE LMODE VARIABLE LCNT WORDLIST LWL ! : LCLEAN LACTIV'
+        DB 'E @ IF PREVIOUS 0 LACTIVE ! THEN ',3Bh,' : SETHERE HERE - ALLOT ',3Bh,' '
+        DB ': (MAKE-LOCAL) LIDX ! GET-CURRENT >R LWL @ SET-CURRENT HERE '
+        DB '>R LAPTR @ SETHERE TIB @ >R #TIB @ >R >IN @ >R #TIB ! TIB ! '
+        DB '0 >IN ! LIDX @ LOCAL-DEF R> >IN ! R> #TIB ! R> TIB ! HERE LA'
+        DB 'PTR ! R> SETHERE R> SET-CURRENT ',3Bh,' 42 EMIT : LSTART LWL @ 0 S'
+        DB 'WAP ! LBASE @ LAPTR ! GET-ORDER LWL @ SWAP 1+ SET-ORDER 1 LA'
+        DB 'CTIVE ! ',3Bh,' : ADDLOC LMODE @ IF NA @ NV @ + 1 NV +! ELSE NA @ '
+        DB '1 NA +! THEN (MAKE-LOCAL) ',3Bh,' : {: LSTART 0 NA ! 0 NV ! 0 LMOD'
+        DB 'E ! BEGIN PARSE-NAME DUP 0= IF 2DROP REFILL DROP TRUE ELSE 2'
+        DB 'DUP S',22h,' :}',22h,' COMPARE 0= IF 2DROP FALSE ELSE 2DUP S',22h,' |',22h,' COMPARE'
+        DB ' 0= IF 2DROP 1 LMODE ! TRUE ELSE 2DUP S',22h,' --',22h,' COMPARE 0= IF 2'
+        DB 'DROP 2 LMODE ! TRUE ELSE LMODE @ 2 = IF 2DROP ELSE ADDLOC TH'
+        DB 'EN TRUE THEN THEN THEN THEN 0= UNTIL NA @ LIT, NA @ NV @ + L'
+        DB 'IT, 0 LIT, [',27h,'] (LENTER) COMPILE, ',3Bh,' IMMEDIATE 42 EMIT : (LOCA'
+        DB 'L) DUP 0= IF 2DROP LCNT @ LIT, LCNT @ LIT, 1 LIT, [',27h,'] (LENTE'
+        DB 'R) COMPILE, 0 LCNT ! ELSE LACTIVE @ 0= IF LSTART THEN LCNT @'
+        DB ' 1 LCNT +! (MAKE-LOCAL) THEN ',3Bh,' : ',3Bh,' LACTIVE @ IF [',27h,'] (LLEAVE)'
+        DB ' COMPILE, LCLEAN THEN POSTPONE ',3Bh,' ',3Bh,' IMMEDIATE : DOES> LACTIVE'
+        DB ' @ IF [',27h,'] (LLEAVE) COMPILE, LCLEAN THEN POSTPONE DOES> ',3Bh,' IMM'
+        DB 'EDIATE : TO BL WORD FIND DROP LOCAL? IF >BODY @ STATE @ IF L'
+        DB 'IT, [',27h,'] (L!) COMPILE, ELSE (L!) THEN EXIT THEN DUP 1+ @ DO2C'
+        DB 'ON = IF >BODY STATE @ IF LIT, [',27h,'] 2! COMPILE, ELSE 2! THEN E'
+        DB 'LSE >BODY STATE @ IF LIT, [',27h,'] ! COMPILE, ELSE ! THEN THEN ',3Bh,' '
+        DB 'IMMEDIATE'
 PRELUDE_END:
 PRELUDE_LEN equ PRELUDE_END-PRELUDE
 

@@ -13,8 +13,9 @@ for t in core:"" coreext:coreexttest.fth double:doubletest.fth string:stringtest
   if [ "$n" = core ]; then FILES="$F/tester.fr $F/core.fr"; else FILES="$F/tester.fr $F/core.fr $F/utilities.fth $F/$f"; fi
   (BIN=c64.bin python3 run_suite.py $FILES > res_$n.out 2> res_$n.err) &
 done
+(SIO=1 BIN=c64.bin python3 run_suite.py $F/tester.fr $F/core.fr > res_coresio.out 2> res_coresio.err) &
 wait
-for n in core coreext double string exception tools searchorder facility memory locals; do
+for n in core coreext double string exception tools searchorder facility memory locals coresio; do
   echo "$n: $(cat res_$n.err | tr '\n' ' ') bad=$(grep -c 'INCORRECT RESULT\|WRONG NUMBER' res_$n.out) q=$(grep -c '?$' res_$n.out)"
 done > all.sum
 cat all.sum

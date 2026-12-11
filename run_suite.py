@@ -7,6 +7,7 @@ Output:  the Forth console output on stdout; a one-line summary
 Env:     BIN   binary image to boot          (default camel8080.bin)
          SIM   path to the simulator module  (default sim8080.py next to this script)
          MAXC  cycle limit                   (default 400000000)
+         SIO   serial card to simulate       (2 = 88-2SIO, the default; 1 = 88-SIO)
 
 How it works: all files are concatenated (blank lines and lines starting with a
 backslash are dropped), sent to the machine as keyboard input with CR line ends, and the
@@ -19,6 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SIM = os.environ.get('SIM', os.path.join(HERE, 'sim8080.py'))
 BIN = os.environ.get('BIN', os.path.join(HERE, 'camel8080.bin'))
 MAXC = int(os.environ.get('MAXC', '400000000'))
+SIO = int(os.environ.get('SIO', '2'))
 IDLE_LIMIT = 3_000_000   # stop after this many instructions with no input left to read
 
 # Load the simulator module from its file path.
@@ -36,7 +38,7 @@ for fname in sys.argv[1:]:
 text = '\r'.join(lines) + '\r'
 
 # Boot the image and feed it the text as keyboard input.
-cpu = sim.CPU(open(BIN, 'rb').read())
+cpu = sim.CPU(open(BIN, 'rb').read(), sio=SIO)
 cpu.input_buf = text.encode('ascii', 'replace')
 
 idle = 0

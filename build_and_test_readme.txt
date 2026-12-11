@@ -11,15 +11,15 @@ camel8080.bin       Flat binary of the same image (loaded at address 0). Generat
                     the simulator.
 prelude.fth         Forth source for words defined in Forth rather than assembly
                     (search order, [IF]/[ELSE]/[THEN], structures, ALLOCATE, locals, ...).
-                    It is EVALUATEd at cold start, which takes about 8 million instructions
-                    before the banner appears.
+                    It is EVALUATEd at cold start, which takes about 9 million instructions
+                    before the banner appears; ten asterisks are printed as a progress indicator.
 mkprelude.py        Embeds prelude.fth into camel8080.asm as DB lines.
 build.sh            Assembles the 32K image.
 build64.sh          Assembles a 64K-RAM variant (c64.asm/.hex/.bin) for the big test suites.
 sim8080.py          Small Intel 8080 simulator (no timing; serial port on ports 10h/11h).
 run_suite.py        Feeds Forth source files to the image in the simulator.
-runall.sh           Runs all ten Forth Standard test suites in parallel.
-test_camel8080.py   Our own regression tests (136 small tests).
+runall.sh           Runs the ten Forth Standard test suites (plus the core suite on the 88-SIO) in parallel.
+test_camel8080.py   Our own regression tests (133 small tests).
 
 REQUIREMENTS
 ------------
@@ -57,8 +57,8 @@ else is joined into one line, so do not put backslash comments in the middle of 
 3. RUN THE REGRESSION TESTS (quick, about 5 minutes)
 ----------------------------------------------------
     python3 test_camel8080.py
-Boots the 32K image once in the simulator and runs 136 small tests (each on a copy of the
-booted machine). Prints "ok" or "FAIL" per test and "136/136 passed" at the end; the exit
+Boots the 32K image once in the simulator and runs 133 small tests (each on a copy of the
+booted machine). Prints "ok" or "FAIL" per test and "133/133 passed" at the end; the exit
 status is non-zero on any failure. Output is buffered when redirected to a file; use
 python3 -u to see progress live.
 Optional arguments: python3 test_camel8080.py [image.bin] [path/to/sim8080.py]
