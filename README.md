@@ -1,5 +1,7 @@
 # CamelForth for the Intel 8080 / Altair 8800
 
+![camelforth-8080](camel forth-8080.JPG)
+
 An ANS Forth system for the Intel 8080, aimed at the MITS Altair 8800 and its emulators and replicas.
 It is a port of Brad Rodriguez's Z80 CamelForth, extended well beyond the original: besides the Core and
 Core-Extension word sets it provides the **Double-Number, String, Exception, Programming-Tools,
